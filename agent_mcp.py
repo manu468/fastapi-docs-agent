@@ -2,6 +2,7 @@
 import asyncio
 import json
 import sys
+import time
 
 import anthropic
 from mcp import ClientSession, StdioServerParameters
@@ -46,6 +47,9 @@ def format_results(raw_json, seen):
 async def run_agent(question, verbose=True):
     messages = [{"role": "user", "content": question}]
     seen, queries, blocked = {}, [], 0
+    tokens_in = tokens_out = 0
+    call_inputs = []
+    start = time.perf_counter()
 
     def finish(text, turns, finished, truncated=False):
         excerpts = [
@@ -53,7 +57,10 @@ async def run_agent(question, verbose=True):
             for t, (n, s) in sorted(seen.items(), key=lambda kv: kv[1][0])
         ]
         return {"answer": text, "turns": turns, "queries": queries, "blocked": blocked,
-                "excerpts": excerpts, "finished": finished, "truncated": truncated}
+                "excerpts": excerpts, "finished": finished, "truncated": truncated,
+                "input_tokens": tokens_in, "output_tokens": tokens_out,
+                "input_per_call": call_inputs,
+                "seconds": round(time.perf_counter() - start, 2)}
 
     async with stdio_client(SERVER) as (read, write):
         async with ClientSession(read, write) as session:
@@ -73,6 +80,9 @@ async def run_agent(question, verbose=True):
                     tools=tools, messages=messages,
                 )
                 messages.append({"role": "assistant", "content": response.content})
+                tokens_in += response.usage.input_tokens
+                tokens_out += response.usage.output_tokens
+                call_inputs.append(response.usage.input_tokens)
 
                 if response.stop_reason != "tool_use":
                     text = "".join(b.text for b in response.content if b.type == "text")
@@ -120,3 +130,6 @@ if __name__ == "__main__":
     print("\n" + trace["answer"])
     print(f"\n(turns: {trace['turns']}, searches: {len(trace['queries'])}, "
           f"blocked: {trace['blocked']}, distinct excerpts: {len(trace['excerpts'])})")
+    print(f"input tokens per call: {trace['input_per_call']}")
+    print(f"total in/out tokens: {trace['input_tokens']}/{trace['output_tokens']}, "
+          f"seconds: {trace['seconds']}")

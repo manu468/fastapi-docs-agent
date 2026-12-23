@@ -31,7 +31,7 @@ The main question: **does letting the model run its own searches beat a fixed "r
 
 Project 1 passed the top 10 chunks from one search to the model. The agent gets 5 per search and ends up with about 10 distinct excerpts per question, so both see a similar amount of text.
 
-> `agent_results.json` holds the direct agent's last run (agent + stricter prompt); `agent_mcp_results.json` holds the MCP run. The first agent run's raw file was overwritten, so its numbers appear only in the table. The MCP run uses the same retriever, prompt and model; only the tool's location differs.
+> `agent_results.json` holds the direct agent's last run (agent + stricter prompt); `agent_mcp_results.json` holds the MCP run. The first agent run's raw file was overwritten, so its numbers appear only in the table. The MCP run uses the same retriever, prompt and model; only the tool's location differs. `agent_mcp_cost_run.json` is a second clean MCP run (255/262 claims grounded, 97%) that also records tokens and seconds per question: about $0.035 per question for the answers alone (grader not included) and a median of 17 seconds.
 
 ## What I learned
 
@@ -59,7 +59,7 @@ export ANTHROPIC_API_KEY=...
 # build the index first with build_index.py from fastapi-docs-rag
 python agent.py "How do I add middleware in FastAPI?"       # tools called directly
 python agent_mcp.py "How do I add middleware in FastAPI?"   # same agent, tools via MCP
-python eval_agent.py        # full evaluation through MCP, writes agent_mcp_results.json
+python eval_agent.py        # full evaluation through MCP, writes agent_mcp_cost_run.json
 ```
 
 `retrieve.py`, `ask.py`, `grade.py` and `eval_set.json` are copied from Project 1.

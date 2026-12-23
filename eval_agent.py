@@ -4,15 +4,24 @@ Usage:
     python eval_agent.py        # all questions
     python eval_agent.py 3      # first 3 questions only (smoke test)
 
-Results go to agent_results.json (grade_results.json from Project 1 is not touched).
+Results go to OUT_FILE below. agent_mcp_results.json (the committed run) and
+grade_results.json from Project 1 are not touched.
 """
 import json
+import statistics
 import sys
 
 # from agent import run_agent -- commenting out after adding agent mcp and mcp server, replcaed with below code
 import asyncio
 
 from agent_mcp import run_agent as run_agent_async
+
+# Where this run's results are saved. Keep it different from agent_mcp_results.json,
+# which is the committed evidence for the README.
+OUT_FILE = "agent_mcp_cost_run.json"
+
+# Dollars per million tokens for claude-sonnet-4-6 (check the pricing page if this changes)
+PRICE_IN, PRICE_OUT = 3.00, 15.00
 
 
 def run_agent(question, verbose=False):
@@ -38,6 +47,7 @@ if __name__ == "__main__":
     results = []
     tot = {"claims": 0, "supported": 0, "cited": 0, "cite_ok": 0}
     searches, excerpt_counts = [], []
+    in_tokens, out_tokens, seconds = [], [], []
     retrieved_count = refused_count = truncated_count = no_answer_count = graded = 0
     error_count = 0
 
@@ -72,6 +82,9 @@ if __name__ == "__main__":
         n_exc = len(trace["excerpts"])
         searches.append(n_search)
         excerpt_counts.append(n_exc)
+        in_tokens.append(trace["input_tokens"])
+        out_tokens.append(trace["output_tokens"])
+        seconds.append(trace["seconds"])
         truncated_count += 1 if trace["truncated"] else 0
 
         retrieved = any(exp in e["source"] for exp in item["expected"] for e in trace["excerpts"])
@@ -82,6 +95,7 @@ if __name__ == "__main__":
 
         print(
             f"claims {sup}/{n} | cites {ok}/{nc} | searches {n_search} | excerpts {n_exc} | "
+            f"tokens {trace['input_tokens']}/{trace['output_tokens']} | {trace['seconds']}s | "
             f"retrieved: {'yes' if retrieved else 'NO'} | {status} | {question}"
         )
         for c in verdict.get("claims", []):
@@ -98,6 +112,10 @@ if __name__ == "__main__":
                 "blocked": trace["blocked"],
                 "turns": trace["turns"],
                 "truncated": trace["truncated"],
+                "input_tokens": trace["input_tokens"],
+                "output_tokens": trace["output_tokens"],
+                "input_per_call": trace["input_per_call"],
+                "seconds": trace["seconds"],
                 "sources": [e["source"] for e in trace["excerpts"]],
                 "excerpts": trace["excerpts"],  # kept so any claim can be checked by hand later
                 "retrieved_expected": retrieved,
@@ -105,8 +123,7 @@ if __name__ == "__main__":
             }
         )
 
-    # with open("agent_results.json", "w", encoding="utf-8") as f:
-    with open("agent_mcp_results.json", "w", encoding="utf-8") as f:
+    with open(OUT_FILE, "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2)
 
     print()
@@ -120,9 +137,15 @@ if __name__ == "__main__":
         print(f"Expected page retrieved:             {retrieved_count}/{graded}")
         print(f"Judge says refused:                  {refused_count}/{graded}")
         print(f"Answers cut off at max_tokens:       {truncated_count}/{graded}")
+        avg_in = sum(in_tokens) / graded
+        avg_out = sum(out_tokens) / graded
+        cost = (avg_in * PRICE_IN + avg_out * PRICE_OUT) / 1_000_000
+        print(f"Avg input / output tokens:           {avg_in:,.0f} / {avg_out:,.0f}")
+        print(f"Max input tokens (one question):     {max(in_tokens):,}")
+        print(f"Avg cost per question:               ${cost:.4f}  (answer only, judge not included)")
+        print(f"Seconds per question:                median {statistics.median(seconds):.1f}, max {max(seconds):.1f}")
     if no_answer_count:
         print(f"No answer (hit turn cap):            {no_answer_count}")
     if error_count:
         print(f"ERRORS (not graded):                 {error_count}")
-    # print("Full details saved to agent_results.json")
-        print("Full details saved to agent_mcp_results.json")
+    print(f"Full details saved to {OUT_FILE}")
