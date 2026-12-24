@@ -18,7 +18,7 @@ from agent_mcp import run_agent as run_agent_async
 
 # Where this run's results are saved. Keep it different from agent_mcp_results.json,
 # which is the committed evidence for the README.
-OUT_FILE = "agent_mcp_cost_run.json"
+OUT_FILE = "agent_mcp_dedupe_run.json"
 
 # Dollars per million tokens for claude-sonnet-4-6 (check the pricing page if this changes)
 PRICE_IN, PRICE_OUT = 3.00, 15.00

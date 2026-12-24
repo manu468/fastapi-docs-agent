@@ -37,10 +37,14 @@ def format_results(raw_json, seen):
     """Number excerpts globally across searches (the job run_search did in agent.py)."""
     parts = []
     for h in json.loads(raw_json):
-        if h["text"] not in seen:
+        if h["text"] in seen:
+            # Claude already has this excerpt earlier in the conversation: send only its number
+            n = seen[h["text"]][0]
+            parts.append(f"[{n}] (already shown above)")
+        else:
             seen[h["text"]] = (len(seen) + 1, h["source"])
-        n = seen[h["text"]][0]
-        parts.append(f"[{n}] (source: {h['source']})\n{h['text']}")
+            n = seen[h["text"]][0]
+            parts.append(f"[{n}] (source: {h['source']})\n{h['text']}")
     return "\n\n".join(parts) if parts else "No results found."
 
 
