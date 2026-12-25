@@ -6,3 +6,4 @@ fastapi/
 .DS_Store
 grade_results_*.json
 eval_set_backup.json
+agent_log.jsonl

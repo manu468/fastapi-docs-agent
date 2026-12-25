@@ -1,8 +1,11 @@
 """FastAPI docs agent v2: the tools come from an MCP server, not an import."""
 import asyncio
 import json
+import re
 import sys
 import time
+from datetime import datetime, timezone
+from pathlib import Path
 
 import anthropic
 from mcp import ClientSession, StdioServerParameters
@@ -11,6 +14,13 @@ from mcp.client.stdio import stdio_client
 MODEL = "claude-sonnet-4-6"
 MAX_TURNS = 6
 MAX_SEARCHES = 4  # enforced here, on the client: it's agent policy
+
+# Dollars per million tokens for claude-sonnet-4-6 (check the pricing page if this changes)
+PRICE_IN, PRICE_OUT = 3.00, 15.00
+
+# One JSON line per question goes here. It holds user questions, so it stays local and out of git.
+LOG_FILE = Path(__file__).with_name("agent_log.jsonl")
+KEY_PATTERN = re.compile(r"sk-ant-[A-Za-z0-9_\-]+")
 
 # The SDK already retries rate-limit (429), overloaded (529), other 5xx and dropped-connection
 # errors by itself, waiting longer each time and honouring the server's retry-after hint.
@@ -74,7 +84,58 @@ def format_results(raw_json, seen):
     return "\n\n".join(parts) if parts else "No results found."
 
 
-async def run_agent(question, verbose=True):
+def redact(text):
+    """Hide anything that looks like an Anthropic key before it is written to the log."""
+    return KEY_PATTERN.sub("[redacted-key]", text)
+
+
+def root_causes(e):
+    """Unwrap ExceptionGroups (the MCP connection wraps errors in them) to the real errors."""
+    if isinstance(e, BaseExceptionGroup):
+        return [c for sub in e.exceptions for c in root_causes(sub)]
+    return [e]
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def write_log(record):
+    """Append one JSON line. Best effort: a logging problem must never break an answer."""
+    try:
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def trace_record(question, trace):
+    """What we keep per question: enough to investigate a bad answer, without the excerpt text."""
+    if not trace["finished"]:
+        outcome = "turn_cap"
+    elif trace["truncated"]:
+        outcome = "truncated"
+    else:
+        outcome = "answered"
+    cost = (trace["input_tokens"] * PRICE_IN + trace["output_tokens"] * PRICE_OUT) / 1_000_000
+    return {
+        "time": now(),
+        "question": redact(question),
+        "outcome": outcome,
+        "answer": redact(trace["answer"]),
+        "queries": [redact(q) for q in trace["queries"]],
+        "blocked": trace["blocked"],
+        "turns": trace["turns"],
+        "sources": [e["source"] for e in trace["excerpts"]],
+        "input_tokens": trace["input_tokens"],
+        "output_tokens": trace["output_tokens"],
+        "cost_usd": round(cost, 5),
+        "seconds": trace["seconds"],
+        "error": None,
+    }
+
+
+async def _run_agent(question, verbose):
     messages = [{"role": "user", "content": question}]
     seen, queries, blocked = {}, [], 0
     tokens_in = tokens_out = 0
@@ -159,6 +220,25 @@ async def run_agent(question, verbose=True):
     if failure:
         raise AgentError(failure)
     return finish("Stopped: reached the maximum number of turns without a final answer.", MAX_TURNS, False)
+
+
+async def run_agent(question, verbose=True, log=True):
+    """Answer one question and write one log line, whether it succeeds or fails."""
+    start = time.perf_counter()
+    try:
+        trace = await _run_agent(question, verbose)
+    except Exception as e:
+        if log:
+            try:
+                causes = "; ".join(f"{type(c).__name__}: {c}" for c in root_causes(e))
+                write_log({"time": now(), "question": redact(question), "outcome": "error",
+                           "error": redact(causes), "seconds": round(time.perf_counter() - start, 2)})
+            except Exception:
+                pass  # logging must never hide the real error
+        raise
+    if log:
+        write_log(trace_record(question, trace))
+    return trace
 
 
 if __name__ == "__main__":

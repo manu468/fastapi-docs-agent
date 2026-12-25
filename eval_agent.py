@@ -14,19 +14,16 @@ import sys
 # from agent import run_agent -- commenting out after adding agent mcp and mcp server, replcaed with below code
 import asyncio
 
-from agent_mcp import run_agent as run_agent_async
+from agent_mcp import PRICE_IN, PRICE_OUT, run_agent as run_agent_async
 
 # Where this run's results are saved. Keep it different from agent_mcp_results.json,
 # which is the committed evidence for the README.
 OUT_FILE = "agent_mcp_dedupe_run.json"
 
-# Dollars per million tokens for claude-sonnet-4-6 (check the pricing page if this changes)
-PRICE_IN, PRICE_OUT = 3.00, 15.00
-
 
 def run_agent(question, verbose=False):
     # agent_mcp.run_agent is async; this wrapper lets the rest of the file call it normally
-    return asyncio.run(run_agent_async(question, verbose=verbose))
+    return asyncio.run(run_agent_async(question, verbose=verbose, log=False))
 
 
 from grade import judge, summarize  # the same LLM judge used for Project 1
